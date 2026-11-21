@@ -1,5 +1,5 @@
 #ifndef MESSAGE_H
-#define MESSAGE
+#define MESSAGE_H
 
 #include <Arduino.h>
 #include <UniversalTelegramBot.h>  

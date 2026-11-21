@@ -236,7 +236,7 @@ void showAllData(String chat_id)
     Serial.println(ESP.getFreeHeap());
   #endif
 
-  File telegramDataFile = SPIFFS.open(TELEGRAM_DATA_FILENAME, "r");
+  File telegramDataFile = LittleFS.open(TELEGRAM_DATA_FILENAME, "r");
   #ifdef YESVITLO_DEBUG
     Serial.print("Free Heap after we open file: ");
     Serial.println(ESP.getFreeHeap());

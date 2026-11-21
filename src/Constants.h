@@ -27,6 +27,7 @@
 #define EXTERNAL_POWER_PROBE_PIN 4 // GPIO4
 
 #define TELEGRAM_DATA_FILENAME "/telegram_data.json"  // Filename for local storage
+#define TELEGRAM_DATA_TMP_FILENAME "/telegram_data.tmp" // Temp file used for atomic writes
 #define BOT_MTBS 5000                                 // time between scan pin, 5 seconds after last scan
 #define BULK_MESSAGES_MTBS 1500                       // time between send messages, 1.5 seconds
 #define MESSAGES_LIMIT_PER_SECOND 25                  // Telegram API have limit for bulk messages ~30 messages per second

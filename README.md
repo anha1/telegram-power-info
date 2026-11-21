@@ -87,6 +87,20 @@ Configure all settings in the `Constants.h` file. Here, you can set up WiFi cred
 - `/replacesubscribers {Data_Content}` - Replaces the entire data file
 - `/setthread {chat_id} {thread_id}` - Sets the thread_id for the group if the group is divided into topics, allowing the bot to write to a specific topic (thread)
 
+### Data Storage
+
+Subscribers, threads and the admin chat_id are stored in `/telegram_data.json` on the LittleFS file system. Every change is written to a temp file first and then atomically renamed over the main file, so a power loss during a write keeps the previous complete version instead of corrupting the data.
+
+#### Upgrading From an Older (SPIFFS) Firmware
+
+Older firmware versions stored data on SPIFFS. LittleFS cannot read a SPIFFS partition, so on the first boot of the new firmware the file system is reformatted and the saved data is **lost**. To keep your subscribers:
+
+1. Before flashing, send `/showalldata` to the bot as admin and save the JSON it returns.
+2. Flash the new firmware. On the first boot the bot starts with an empty subscriber list and the admin chat_id from `Constants.h`.
+3. Send `/replacesubscribers {saved JSON}` to restore the data. Note that this command also replaces `adminId` with the value from the JSON.
+
+`/showalldata` refuses to send data larger than 3000 bytes, so a larger list cannot be exported this way. In that case subscribers are re-added automatically when they send any message to the bot (e.g. `/start`) after the upgrade; group thread settings must be set again with `/setthread`.
+
 ### ESP32
 
 This project is also available for ESP32 [here](https://github.com/anha1/telegram-power-info).
