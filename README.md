@@ -80,26 +80,34 @@ Configure all settings in the `Constants.h` file. Here, you can set up WiFi cred
 
 #### Admin Commands (Admin chat_id is configured in the `Constants.h` file):
 
-- `/showalldata` - Displays all saved data
+- `/showalldata [page]` - Shows the subscriber list, 30 per message (`chat_id [#thread_id] name` per line), with the total count and the number of groups. Without a page number shows the first page
 - `/clearallsubscribers` - Deletes all subscribers
-- `/addsubscriber {chat_id} {user_name}` - Add a new subscriber;
+- `/addsubscriber {chat_id} {user_name}` - Adds a new subscriber, or updates the name of an existing one
 - `/removesubscriber {chat_id}` - Deletes an individual subscriber
-- `/replacesubscribers {Data_Content}` - Replaces the entire data file
-- `/setthread {chat_id} {thread_id}` - Sets the thread_id for the group if the group is divided into topics, allowing the bot to write to a specific topic (thread)
+- `/setthread {chat_id} {thread_id}` - Sets the thread_id for a group that is divided into topics, so the bot writes to that topic (thread). The group must already be a subscriber. `thread_id` 0 removes the topic
+
+### Telegram Connection
+
+The bot talks to the Telegram Bot API through its own lightweight client (`TelegramClient`), not a third-party library:
+
+- One TLS connection is kept open between requests, so a broadcast does not repeat the TLS handshake for every subscriber.
+- Responses are parsed as a stream and only the needed fields are kept in RAM, so long messages or a long queue of messages collected while the bot was offline can not make it stop responding. An incoming message that is still too large to process is skipped instead of blocking all later messages.
+- A subscriber is removed only when Telegram reports that their chat is unreachable (the bot was blocked or removed from the group, or the chat no longer exists). Network problems and Telegram server errors are retried a few times and never remove anyone.
 
 ### Data Storage
 
-Subscribers, threads and the admin chat_id are stored in `/telegram_data.json` on the LittleFS file system. Every change is written to a temp file first and then atomically renamed over the main file, so a power loss during a write keeps the previous complete version instead of corrupting the data.
+Subscribers are stored in `/subs.bin` on the LittleFS file system as fixed-size 64-byte records: chat id, group topic (thread) id and name (up to 47 bytes of UTF-8, longer names are cut). The list is never loaded into RAM as a whole; every operation reads the file through a 512-byte buffer, so the free memory does not depend on the number of subscribers. Up to 2000 subscribers fit (`SUBSCRIBERS_MAX` in `Constants.h`).
 
-#### Upgrading From an Older (SPIFFS) Firmware
+Removing a subscriber frees their record, and the next new subscriber reuses it. Every change rewrites a single record, and LittleFS commits it only when the file is closed, so a power loss during a write keeps the previous version of the list.
 
-Older firmware versions stored data on SPIFFS. LittleFS cannot read a SPIFFS partition, so on the first boot of the new firmware the file system is reformatted and the saved data is **lost**. To keep your subscribers:
+Anyone who sends a message to the bot is added as a subscriber (a group is added under its title). The admin chat_id is taken from `USER_ADMIN_ID` in `Constants.h`.
 
-1. Before flashing, send `/showalldata` to the bot as admin and save the JSON it returns.
-2. Flash the new firmware. On the first boot the bot starts with an empty subscriber list and the admin chat_id from `Constants.h`.
-3. Send `/replacesubscribers {saved JSON}` to restore the data. Note that this command also replaces `adminId` with the value from the JSON.
+#### Upgrading From an Older Firmware
 
-`/showalldata` refuses to send data larger than 3000 bytes, so a larger list cannot be exported this way. In that case subscribers are re-added automatically when they send any message to the bot (e.g. `/start`) after the upgrade; group thread settings must be set again with `/setthread`.
+Older firmware versions stored data in `/telegram_data.json` (on SPIFFS in the oldest versions). The new firmware does not read that file, so after the upgrade the subscriber list is **empty**:
+
+- Users are added again automatically when they send any message to the bot (e.g. `/start`).
+- A group, together with its topic, has to be added by the admin: `/addsubscriber {group_chat_id} {name}`, then `/setthread {group_chat_id} {thread_id}`.
 
 ### ESP32
 

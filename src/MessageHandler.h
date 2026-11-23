@@ -1,33 +1,31 @@
-#ifndef MESSAGE_H
-#define MESSAGE_H
+#ifndef MESSAGEHANDLER_H
+#define MESSAGEHANDLER_H
 
 #include <Arduino.h>
-#include <UniversalTelegramBot.h>  
-#include <ArduinoJson.h>
-#include <WiFiClientSecure.h>
 
 #include "Constants.h"
-#include "FileUtils.h"
+#include "SubscriberStore.h"
 #include "EepromUtils.h"
-
-extern UniversalTelegramBot bot;
+#include "TelegramClient.h"
 
 void setupTelegram();
+void registerBotCommands();
 
 void updateNewMessages();
-void handleNewMessages(int numNewMessages);
+void handleUpdate(const TelegramUpdate& update);
 
-void showStartMessage(String chat_id);
-void showStatus(String chat_id);
-void showAllData(String chat_id);
-void clearAllSubscribers(String chat_id);
-void addSubscriber(String chat_id, String text);
-void removeSubscriber(String chat_id, String text);
-void replaceSubscribers(String chat_id, String text);
-void setThread(String chat_id, String text);
+void showStartMessage(int64_t chatId);
+void showStatus(int64_t chatId);
+void showAllData(int64_t chatId, const String& args);
+void clearAllSubscribers(int64_t chatId);
+void addSubscriber(int64_t chatId, const String& args);
+void removeSubscriber(int64_t chatId, const String& args);
+void setThread(int64_t chatId, const String& args);
 
-bool sendMessage(String chat_id, String message);
-void sendMessageToAllSubscribedUsers(String message);
+// Sends a message to one chat. A message to a group goes to the topic saved for
+// that group with /setthread.
+bool sendMessage(int64_t chatId, const String& message, const char* parse_mode = nullptr);
+void sendMessageToAllSubscribedUsers(const String& message);
 
 String getDuration(time_t now, time_t time);
 

@@ -24,14 +24,11 @@ void setup() {
   // EEPROM (1)
   initializeEEPROM();
 
-  //File system
-  initializeFileSystem();
-
-  // Read Telegram data
-  if (!readTelegramDataFromFile())
+  // File system and subscribers. A storage failure is logged but does not stop
+  // the bot: /showstatus and the admin commands keep working.
+  if (!initializeFileSystem() || !subscribers.begin())
   {
-    Serial.println("Can not create Telegram data file");
-    return;
+    Serial.println("Subscriber storage is not available");
   }
 
   // Wifi:
@@ -54,12 +51,7 @@ void setup() {
   initializeEEPROMData();
 
   // Telegram bot
-  const String commands = F("["
-                            "{\"command\":\"showstatus\",  \"description\":\"Покаже поточний статус чи є світло\"},"
-                            "{\"command\":\"start\", \"description\":\"Почати\"}"
-                            "]");
-  bot.setMyCommands(commands);
-  //bot.waitForResponse = 25000;
+  registerBotCommands();
 }
 
 void loop() {
