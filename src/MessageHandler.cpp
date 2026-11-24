@@ -1,8 +1,18 @@
 #include "MessageHandler.h"
 
-// Admin chat id parsed from USER_ADMIN_ID; 0 when it is not set, then nobody
-// can use the admin commands.
+#include "Config.h"
+
+// Admin chat id from the config; 0 when it is not set, then nobody can use the
+// admin commands.
 static int64_t adminChatId = 0;
+
+// The bot command menu is registered once per boot, after the first successful
+// request (the network may not be up when the firmware starts).
+static bool commandsRegistered = false;
+
+// Result of the last getUpdates request, shown in the web setup page.
+static bool hasPolled = false;
+static TelegramResult lastPollResult;
 
 static bool isAdmin(int64_t chatId)
 {
@@ -105,22 +115,58 @@ static TelegramResult sendWithRetry(int64_t chatId, int32_t threadId, const Stri
 
 void setupTelegram()
 {
-  telegram.begin(BOTtoken);
-
-  if (!parseChatId(USER_ADMIN_ID, adminChatId) || adminChatId == 0)
+  telegram.begin(config.botToken);
+  if (!config.hasToken())
   {
-    adminChatId = 0;
-    Serial.println("USER_ADMIN_ID is not a valid chat id, admin commands are disabled");
+    Serial.println("Bot token is not set, Telegram is disabled");
+  }
+
+  adminChatId = config.adminChatId;
+  if (adminChatId == 0)
+  {
+    Serial.println("Admin chat id is not set, admin commands are disabled");
   }
 }
 
-void registerBotCommands()
+bool registerBotCommands()
 {
-  telegram.setMyCommands(F("["
-                           "{\"command\":\"showstatus\",\"description\":\"Покаже поточний статус чи є світло\"},"
-                           "{\"command\":\"start\",\"description\":\"Почати\"},"
-                           "{\"command\":\"stop\",\"description\":\"Відписатися від сповіщень\"}"
-                           "]"));
+  return telegram.setMyCommands(F("["
+                                  "{\"command\":\"showstatus\",\"description\":\"Покаже поточний статус чи є світло\"},"
+                                  "{\"command\":\"start\",\"description\":\"Почати\"},"
+                                  "{\"command\":\"stop\",\"description\":\"Відписатися від сповіщень\"}"
+                                  "]")).ok();
+}
+
+String telegramPollStatus()
+{
+  if (!hasPolled)
+  {
+    return F("Not checked yet");
+  }
+  switch (lastPollResult.status)
+  {
+    case TelegramStatus::Ok:
+      return F("OK");
+    case TelegramStatus::NetworkError:
+      return F("Network error, can not reach Telegram");
+    case TelegramStatus::ServerError:
+      return "Telegram server error (HTTP " + String(lastPollResult.errorCode) + ")";
+    case TelegramStatus::ParseError:
+      return F("Could not parse the Telegram response");
+    case TelegramStatus::ApiError:
+      break;
+  }
+  String text = "Error " + String(lastPollResult.errorCode);
+  if (lastPollResult.description[0] != '\0')
+  {
+    text += ": ";
+    text += lastPollResult.description;
+  }
+  if (lastPollResult.errorCode == 401 || lastPollResult.errorCode == 404)
+  {
+    text += F(" (check the bot token)");
+  }
+  return text;
 }
 
 void updateNewMessages()
@@ -136,11 +182,22 @@ void updateNewMessages()
   {
     TelegramUpdate update;
     TelegramResult result = telegram.getNextUpdate(update);
+    // Only the first request of a poll says whether Telegram is reachable
+    if (i == 0)
+    {
+      hasPolled = true;
+      lastPollResult = result;
+    }
     if (!result.ok() || update.type == TelegramUpdateType::None)
     {
       break;
     }
     handleUpdate(update);
+  }
+
+  if (lastPollResult.ok() && !commandsRegistered)
+  {
+    commandsRegistered = registerBotCommands();
   }
 
   #ifdef YESVITLO_DEBUG
@@ -362,7 +419,9 @@ bool sendMessage(int64_t chatId, const String& message, const char* parse_mode)
 
 void showStartMessage(int64_t chatId)
 {
-  String welcome = "Привіт, я бот який підкаже чи є світло в Добрій Оселі.\n";
+  String welcome = F("Привіт, я бот який підкаже чи є світло ");
+  welcome += config.location;
+  welcome += F(".\n");
   welcome += "Можете надіслати мені одну з команд.\n";
   welcome += "/showstatus : Покаже поточний статус чи є світло\n";
   welcome += F("/stop : Відписатися від сповіщень\n");

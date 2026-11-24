@@ -688,6 +688,15 @@ TelegramResult TelegramClient::getMe() {
   return post("getMe", writeEmptyRequest, nullptr, response, FPSTR(STATUS_FILTER));
 }
 
+TelegramResult TelegramClient::checkToken(const char* candidateToken) {
+  // The same host serves every bot, so the kept-alive connection can be reused
+  const String savedToken = token;
+  token = candidateToken;
+  const TelegramResult result = getMe();
+  token = savedToken;
+  return result;
+}
+
 TelegramResult TelegramClient::setMyCommands(const __FlashStringHelper* commandsJson) {
   JsonDocument response;
   return post("setMyCommands", writeCommandsRequest, commandsJson, response, FPSTR(STATUS_FILTER));

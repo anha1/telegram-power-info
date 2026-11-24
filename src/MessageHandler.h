@@ -8,10 +8,16 @@
 #include "EepromUtils.h"
 #include "TelegramClient.h"
 
+// Reads the bot token and the admin chat id from the config.
 void setupTelegram();
-void registerBotCommands();
+// Sets the bot command menu. Called by updateNewMessages() until it succeeds.
+bool registerBotCommands();
 
+// Handles pending Telegram updates. Call only while the network is up.
 void updateNewMessages();
+// Result of the last getUpdates request as a short English text, for the web
+// status page ("Not checked yet", "OK", "Error 401: Unauthorized ...").
+String telegramPollStatus();
 void handleUpdate(const TelegramUpdate& update);
 
 void showStartMessage(int64_t chatId);

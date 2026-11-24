@@ -15,12 +15,33 @@
 #define SEND_MAX_ATTEMPTS 3 // Attempts per message when the failure is transient (network, rate limit)
 #define SEND_RETRY_DELAY_MS 1000 // Pause between attempts
 #define SEND_MAX_RETRY_WAIT_MS 30000 // Upper bound for the pause Telegram asks for with retry_after
-#define USER_ADMIN_ID "YOUR ID" // For now there are no methods to receive the bot owner ID. So put your ID here
-#define BOTtoken "BOT TOKEN" // use yours token received from the Bot_father
 
-// WiFi settings
-#define WIFI_SSID "WIFI SSID" // use yours WiFi SSID (name)
-#define WIFI_PASSWORD "WIFI PASSWORD" // use yours WiFi password
+// Configuration (see Config.h). WiFi, bot token, admin id and the panel
+// password are entered in the web setup page, never compiled in.
+#define CONFIG_FILENAME "/config.json"
+#define CONFIG_BAD_FILENAME "/config.bad"        // A config file that can not be parsed is moved here
+#define DEFAULT_LOCATION "в Добрій Оселі"         // Completes "...чи є світло " in the /start message
+#define DEFAULT_HOSTNAME "ye-svitlo"              // http://ye-svitlo.local
+
+// WiFi and the setup access point (see WifiManager.h)
+#define SETUP_AP_SSID_PREFIX "YeSvitlo-"          // Followed by 4 hex digits of the chip id
+#define SETUP_AP_PASSWORD "yesvitlo"              // WPA2, at least 8 characters
+#define SETUP_AP_IDLE_TIMEOUT_MS 600000UL         // An AP opened with the button closes after 10 min without clients
+#define WIFI_SCAN_MAX_RESULTS 20                  // Networks listed in the setup page, strongest first
+
+// Setup button: the FLASH button on GPIO0 (pulled up, pressed = LOW). Only
+// works after boot: holding it while the chip starts enters the flash mode.
+#define SETUP_BUTTON_PIN 0
+#define SETUP_BUTTON_AP_MS 5000                   // Hold 5..15 s: open the setup access point
+#define SETUP_BUTTON_RESET_MS 15000               // Hold 15+ s: delete the config and reboot
+#define STATUS_LED_PIN 2                          // Blue LED of the ESP-12 module, LOW = on
+
+// Web panel (see WebPanel.h)
+#define PANEL_USER "admin"                        // Basic Auth user, the password is set in the setup page
+#define RESTART_DELAY_MS 1500                     // Lets the HTTP response leave before a reboot
+
+// Wall clock: NTP time below this is treated as "not synced yet" (2024-01-01)
+#define MIN_VALID_TIME 1704067200UL
 
 // Text messages
 #define MSG_POWER_ON "🟢 З'явилося світло 💡\nЧас відсутності: "

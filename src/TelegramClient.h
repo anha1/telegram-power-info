@@ -97,6 +97,12 @@ public:
   // Cheap request to check that the token is valid and Telegram is reachable.
   TelegramResult getMe();
 
+  // Calls getMe with `candidateToken` instead of the current token, which is
+  // restored afterwards. ApiError (401/404) means Telegram rejected the token.
+  TelegramResult checkToken(const char* candidateToken);
+
+  bool hasToken() const { return token.length() > 0; }
+
   // `commandsJson` is a JSON array of BotCommand objects stored in flash.
   TelegramResult setMyCommands(const __FlashStringHelper* commandsJson);
 
