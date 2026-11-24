@@ -96,6 +96,12 @@ public:
   // from removing a record that was replaced in the meantime.
   StoreStatus removeSlot(uint16_t slot, int64_t chatId);
 
+  // Moves the subscriber in `slot` from `oldChatId` to `newChatId` (a group was
+  // upgraded to a supergroup), keeping its name and thread. When `newChatId` is
+  // already in the list, the old record is removed instead and Exists is
+  // returned. NotFound when `slot` no longer holds `oldChatId`.
+  StoreStatus changeChatId(uint16_t slot, int64_t oldChatId, int64_t newChatId);
+
   // Removes all subscribers (deletes the file).
   StoreStatus clear();
 

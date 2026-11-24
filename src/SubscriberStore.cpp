@@ -311,6 +311,21 @@ StoreStatus SubscriberStore::removeSlot(uint16_t slot, int64_t chatId) {
   return StoreStatus::Ok;
 }
 
+StoreStatus SubscriberStore::changeChatId(uint16_t slot, int64_t oldChatId, int64_t newChatId) {
+  if (newChatId == 0 || slot >= slots) return StoreStatus::NotFound;
+  SubscriberRecord record;
+  if (!readSlot(slot, record)) return StoreStatus::IoError;
+  if (!record.isUsed() || record.chatId != oldChatId) return StoreStatus::NotFound;
+
+  if (find(newChatId) >= 0) {
+    const StoreStatus status = removeSlot(slot, oldChatId);
+    return status == StoreStatus::Ok ? StoreStatus::Exists : status;
+  }
+
+  record.chatId = newChatId;
+  return writeSlot(slot, record) ? StoreStatus::Ok : StoreStatus::IoError;
+}
+
 StoreStatus SubscriberStore::clear() {
   if (LittleFS.exists(SUBSCRIBERS_FILENAME) && !LittleFS.remove(SUBSCRIBERS_FILENAME)) {
     return StoreStatus::IoError;

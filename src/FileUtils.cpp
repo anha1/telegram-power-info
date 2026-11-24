@@ -26,3 +26,21 @@ bool initializeFileSystem() {
   Serial.println("File system mounted successfully after formatting.");
   return true;
 }
+
+bool writeFileAtomic(const char* path, const void* data, size_t size) {
+  char tmpPath[32];
+  snprintf(tmpPath, sizeof(tmpPath), "%s.tmp", path);
+
+  File file = LittleFS.open(tmpPath, "w");
+  if (!file) {
+    return false;
+  }
+  const bool written = file.write((const uint8_t*)data, size) == size;
+  file.close();
+  if (!written) {
+    LittleFS.remove(tmpPath);
+    return false;
+  }
+  // LittleFS rename replaces an existing target atomically
+  return LittleFS.rename(tmpPath, path);
+}

@@ -1,47 +1,60 @@
 #include "ExternalPowerChecker.h"
 
+#include "Broadcaster.h"
+
+namespace {
+
+bool hasPendingChange = false;
+unsigned long pendingSinceMs = 0; // millis() when the pin first showed the new state
+time_t pendingSinceTime = 0;      // Wall clock of the same moment, becomes the change time
+
+} // namespace
+
+// Called on every loop(). A change of the pin is announced only after the new
+// state has been stable for POWER_DEBOUNCE_MS, so short flickers do not start
+// broadcasts. The change time is the moment the pin first changed.
 void readExternalPower() {
-  if (WiFi.status() != WL_CONNECTED) {
+  if (!isEepromValid(data)) {
+    isEepromError = true;
     return;
   }
 
-  EEPROM.get(EEPROM_ADDR, data);
-  if (!isEepromValid(data)) {    
-    Serial.println("EEPROM error!");
-    isEepromError = true; 
+  const bool isPowerNow = digitalRead(EXTERNAL_POWER_PROBE_PIN) == HIGH;
+  if (isPowerNow == data.isPowerOn) {
+    #ifdef YESVITLO_DEBUG
+      if (hasPendingChange) {
+        Serial.println("Power change was a flicker, ignored");
+      }
+    #endif
+    hasPendingChange = false;
     return;
-  } else {
-    isEepromError = false;
   }
 
-  boolean isPowerNow = digitalRead(EXTERNAL_POWER_PROBE_PIN) == HIGH;
-  boolean isPowerBefore = data.isPowerOn;
+  if (!hasPendingChange) {
+    hasPendingChange = true;
+    pendingSinceMs = millis();
+    pendingSinceTime = time(nullptr);
+    return;
+  }
+  if (millis() - pendingSinceMs < POWER_DEBOUNCE_MS) {
+    return;
+  }
+  hasPendingChange = false;
 
+  const String durationText = getDuration(pendingSinceTime, data.time);
   #ifdef YESVITLO_DEBUG
-    Serial.print("status: ");
-    Serial.println(isPowerNow ? "on" : "off");
+    Serial.print("Power is ");
+    Serial.print(isPowerNow ? "on" : "off");
+    Serial.print(", duration: ");
+    Serial.println(durationText);
   #endif
 
-  if (isPowerBefore != isPowerNow) {
-    time_t now = time(nullptr);
-    String durationText = getDuration(now, data.time);
-    #ifdef YESVITLO_DEBUG
-      Serial.println("status change detected, trying to send the message...");
-      Serial.print("Duration: ");
-      Serial.println(durationText);
-    #endif
-    if (isPowerNow) {
-      sendMessageToAllSubscribedUsers(MSG_POWER_ON + durationText);
-      data.isPowerOn = true;
-    } else {
-      sendMessageToAllSubscribedUsers(MSG_POWER_OFF + durationText);
-      data.isPowerOn = false;
-    }
-    data.time = now;
-    EEPROM.put(EEPROM_ADDR, data);
-    EEPROM.commit(); 
-    #ifdef YESVITLO_DEBUG
-      Serial.println("The message sent");
-    #endif
-  }
+  // Saved before the broadcast starts: after a reboot the broadcast resumes
+  // from its own file, and the same change is not announced twice.
+  data.isPowerOn = isPowerNow;
+  data.time = pendingSinceTime;
+  EEPROM.put(EEPROM_ADDR, data);
+  EEPROM.commit();
+
+  broadcaster.start((isPowerNow ? MSG_POWER_ON : MSG_POWER_OFF) + durationText);
 }

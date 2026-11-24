@@ -25,7 +25,6 @@ void setThread(int64_t chatId, const String& args);
 // Sends a message to one chat. A message to a group goes to the topic saved for
 // that group with /setthread.
 bool sendMessage(int64_t chatId, const String& message, const char* parse_mode = nullptr);
-void sendMessageToAllSubscribedUsers(const String& message);
 
 String getDuration(time_t now, time_t time);
 

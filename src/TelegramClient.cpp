@@ -66,11 +66,15 @@ const char STATUS_FILTER[] PROGMEM =
 const char UPDATE_FILTER[] PROGMEM =
   R"({"ok":true,"error_code":true,"description":true,"parameters":{"retry_after":true},)"
   R"("result":[{"update_id":true,)"
-  R"("message":{"chat":{"id":true,"type":true,"title":true},"from":{"first_name":true},)"
-  R"("text":true,"message_thread_id":true},)"
+  R"("message":{"chat":{"id":true,"type":true,"title":true},"from":{"id":true,"first_name":true},)"
+  R"("sender_chat":{"id":true},"text":true,"message_thread_id":true,"is_topic_message":true},)"
   R"("channel_post":{"chat":{"id":true,"type":true,"title":true},"text":true},)"
   R"("my_chat_member":{"chat":{"id":true,"type":true,"title":true},"from":{"first_name":true},)"
   R"("new_chat_member":{"status":true}}}]})";
+
+const char CHAT_MEMBER_FILTER[] PROGMEM =
+  R"({"ok":true,"error_code":true,"description":true,)"
+  R"("parameters":{"retry_after":true,"migrate_to_chat_id":true},"result":{"status":true}})";
 
 // Used when an update could not be parsed in full: only its id is needed to
 // skip it.
@@ -139,9 +143,12 @@ void TelegramUpdate::clear() {
   chatId = 0;
   chatType = TelegramChatType::Unknown;
   chatTitle = String();
+  fromId = 0;
+  senderChatId = 0;
   fromName = String();
   text = String();
   messageThreadId = 0;
+  isTopicMessage = false;
   memberStatus = String();
 }
 
@@ -181,12 +188,10 @@ public:
   }
 
   // Writes `s` as a quoted JSON string. UTF-8 is passed through unchanged.
-  void printJsonString(const String& s) {
+  void printJsonString(const char* p) {
     write('"');
-    const char* p = s.c_str();
-    const size_t len = s.length();
-    for (size_t i = 0; i < len; i++) {
-      const char c = p[i];
+    for (; *p; p++) {
+      const char c = *p;
       switch (c) {
         case '"':  write('\\'); write('"'); break;
         case '\\': write('\\'); write('\\'); break;
@@ -541,9 +546,14 @@ namespace {
 
 struct MessageRequest {
   int64_t chatId;
-  const String* text;
+  const char* text;
   const char* parseMode;
   int32_t threadId;
+};
+
+struct ChatMemberRequest {
+  int64_t chatId;
+  int64_t userId;
 };
 
 } // namespace
@@ -563,7 +573,7 @@ void TelegramClient::writeMessageRequest(RequestWriter& out, const void* context
   out.print(F("{\"chat_id\":"));
   out.print(request.chatId);
   out.print(F(",\"text\":"));
-  out.printJsonString(*request.text);
+  out.printJsonString(request.text);
   if (request.parseMode && request.parseMode[0]) {
     out.print(F(",\"parse_mode\":\""));
     out.print(request.parseMode);
@@ -579,6 +589,15 @@ void TelegramClient::writeMessageRequest(RequestWriter& out, const void* context
 void TelegramClient::writeCommandsRequest(RequestWriter& out, const void* context) {
   out.print(F("{\"commands\":"));
   out.print(static_cast<const __FlashStringHelper*>(context));
+  out.write('}');
+}
+
+void TelegramClient::writeChatMemberRequest(RequestWriter& out, const void* context) {
+  const ChatMemberRequest& request = *static_cast<const ChatMemberRequest*>(context);
+  out.print(F("{\"chat_id\":"));
+  out.print(request.chatId);
+  out.print(F(",\"user_id\":"));
+  out.print(request.userId);
   out.write('}');
 }
 
@@ -635,18 +654,33 @@ TelegramResult TelegramClient::getNextUpdate(TelegramUpdate& update) {
   update.chatId = chat["id"] | (int64_t)0;
   update.chatType = parseChatType(chat["type"].as<const char*>());
   copyString(update.chatTitle, chat["title"]);
+  update.fromId = payload["from"]["id"] | (int64_t)0;
+  update.senderChatId = payload["sender_chat"]["id"] | (int64_t)0;
   copyString(update.fromName, payload["from"]["first_name"]);
   copyString(update.text, payload["text"]);
   update.messageThreadId = payload["message_thread_id"] | 0;
+  update.isTopicMessage = payload["is_topic_message"] | false;
   copyString(update.memberStatus, payload["new_chat_member"]["status"]);
   return result;
 }
 
-TelegramResult TelegramClient::sendMessage(int64_t chatId, const String& text, const char* parseMode, int32_t threadId) {
-  const MessageRequest request = { chatId, &text, parseMode, threadId };
+TelegramResult TelegramClient::sendMessage(int64_t chatId, const char* text, const char* parseMode, int32_t threadId) {
+  const MessageRequest request = { chatId, text ? text : "", parseMode, threadId };
   // The response echoes the whole message; the filter drops it while reading.
   JsonDocument response;
   return post("sendMessage", writeMessageRequest, &request, response, FPSTR(STATUS_FILTER));
+}
+
+TelegramResult TelegramClient::getChatMemberStatus(int64_t chatId, int64_t userId, char* status, size_t statusSize) {
+  if (statusSize > 0) status[0] = '\0';
+  const ChatMemberRequest request = { chatId, userId };
+  JsonDocument response;
+  TelegramResult result = post("getChatMember", writeChatMemberRequest, &request, response, FPSTR(CHAT_MEMBER_FILTER));
+  if (result.ok() && statusSize > 0) {
+    strncpy(status, response["result"]["status"] | "", statusSize - 1);
+    status[statusSize - 1] = '\0';
+  }
+  return result;
 }
 
 TelegramResult TelegramClient::getMe() {

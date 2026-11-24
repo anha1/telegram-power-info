@@ -30,6 +30,7 @@
 
 // Power probe pin
 #define EXTERNAL_POWER_PROBE_PIN 4 // GPIO4
+#define POWER_DEBOUNCE_MS 3000     // A new power state must stay stable this long before it is announced
 
 // Subscriber storage
 #define SUBSCRIBERS_FILENAME "/subs.bin"         // Fixed-size subscriber records, see SubscriberStore.h
@@ -37,9 +38,16 @@
 #define SUBSCRIBERS_MAX 2000                     // Max subscribers (64 bytes of flash each)
 #define SUBSCRIBERS_PAGE_SIZE 30                 // Subscribers per /showalldata message, keeps it under 4096 chars
 
-#define BOT_MTBS 5000                                 // time between scan pin, 5 seconds after last scan
-#define BULK_MESSAGES_MTBS 1500                       // time between send messages, 1.5 seconds
-#define MESSAGES_LIMIT_PER_SECOND 25                  // Telegram API have limit for bulk messages ~30 messages per second
+// Broadcast (see Broadcaster.h)
+#define BROADCAST_FILENAME "/broadcast.bin"      // State of the running broadcast, to resume it after a reboot
+#define BROADCAST_TEXT_SIZE 512                  // Max broadcast text in bytes, incl. the terminating NUL
+#define BROADCAST_RETRY_PASSES 2                 // Extra passes over subscribers whose send failed transiently
+#define BROADCAST_RETRY_PASS_DELAY_MS 10000      // Pause before each retry pass
+#define BROADCAST_BACKOFF_MIN_MS 2000            // First pause after a network error, doubled up to the max
+#define BROADCAST_BACKOFF_MAX_MS 60000
+#define BROADCAST_CHECKPOINT_EVERY 10            // Save the broadcast state after this many subscribers
+
+#define BOT_MTBS 5000                                 // time between Telegram update polls, 5 seconds
 
 
 #endif // CONSTANTS_H

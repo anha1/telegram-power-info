@@ -34,9 +34,9 @@ static String commandArgs(const String& text)
   return args;
 }
 
-// Adds the chat to the subscribers, or refreshes its saved name. An empty name
-// (unknown sender) never overwrites a saved one.
-static void rememberChat(int64_t chatId, const String& name)
+// Adds the chat to the subscribers (only /start does this), or refreshes its
+// saved name. An empty name (unknown sender) never overwrites a saved one.
+static void subscribeChat(int64_t chatId, const String& name)
 {
   SubscriberRecord record;
   int32_t slot = subscribers.find(chatId, &record);
@@ -52,6 +52,23 @@ static void rememberChat(int64_t chatId, const String& name)
   }
 
   if (name.length() > 0 && !record.hasName(name.c_str()))
+  {
+    record.setName(name.c_str());
+    subscribers.update((uint16_t)slot, record);
+  }
+}
+
+// Refreshes the saved name of a chat that is already subscribed. Never adds a
+// chat: a user who sent /stop stays unsubscribed until the next /start.
+static void refreshChatName(int64_t chatId, const String& name)
+{
+  if (name.length() == 0)
+  {
+    return;
+  }
+  SubscriberRecord record;
+  int32_t slot = subscribers.find(chatId, &record);
+  if (slot >= 0 && !record.hasName(name.c_str()))
   {
     record.setName(name.c_str());
     subscribers.update((uint16_t)slot, record);
@@ -101,7 +118,8 @@ void registerBotCommands()
 {
   telegram.setMyCommands(F("["
                            "{\"command\":\"showstatus\",\"description\":\"Покаже поточний статус чи є світло\"},"
-                           "{\"command\":\"start\",\"description\":\"Почати\"}"
+                           "{\"command\":\"start\",\"description\":\"Почати\"},"
+                           "{\"command\":\"stop\",\"description\":\"Відписатися від сповіщень\"}"
                            "]"));
 }
 
@@ -131,8 +149,110 @@ void updateNewMessages()
   #endif
 }
 
+// The bot's own membership changed. "kicked" in a private chat means the user
+// blocked the bot ("Delete and block"); "left"/"kicked" in a group or channel
+// means the bot was removed. Either way the chat can not get messages any more.
+// Being added to a group does not subscribe it: that takes /start.
+static void handleMembershipChange(const TelegramUpdate& update)
+{
+  if (update.memberStatus != "kicked" && update.memberStatus != "left")
+  {
+    return;
+  }
+  if (subscribers.remove(update.chatId) == StoreStatus::Ok)
+  {
+    Serial.print("Bot was blocked or removed, unsubscribed: ");
+    Serial.println(chatIdToString(update.chatId));
+  }
+}
+
+// True when the sender of `update` may unsubscribe its group or channel: a
+// group admin (also an anonymous one), or the bot admin.
+static bool canManageChat(const TelegramUpdate& update)
+{
+  if (update.type == TelegramUpdateType::ChannelPost)
+  {
+    return true; // Only channel admins can post
+  }
+  if (update.senderChatId == update.chatId)
+  {
+    return true; // Sent on behalf of the group itself: an anonymous admin
+  }
+  if (update.fromId == 0)
+  {
+    return false;
+  }
+  if (isAdmin(update.fromId))
+  {
+    return true;
+  }
+  char status[16];
+  TelegramResult result = telegram.getChatMemberStatus(update.chatId, update.fromId, status, sizeof(status));
+  return result.ok() && (strcmp(status, "creator") == 0 || strcmp(status, "administrator") == 0);
+}
+
+static void stopSubscription(const TelegramUpdate& update)
+{
+  const int64_t chatId = update.chatId;
+  const bool isPrivate = chatId > 0;
+  if (!isPrivate && !canManageChat(update))
+  {
+    sendMessage(chatId, F("Відписати групу від сповіщень може лише адміністратор групи."));
+    return;
+  }
+
+  SubscriberRecord record;
+  if (subscribers.find(chatId, &record) < 0)
+  {
+    sendMessage(chatId, isPrivate ? F("Ви не підписані на сповіщення. Щоб підписатися, надішліть /start")
+                                  : F("Група не підписана на сповіщення. Щоб підписати, надішліть /start"));
+    return;
+  }
+  if (subscribers.remove(chatId) != StoreStatus::Ok)
+  {
+    sendMessage(chatId, F("Щось пішло не так, спробуйте пізніше."));
+    return;
+  }
+  // The record is gone, so reply to the topic it had saved
+  sendWithRetry(chatId, record.threadId,
+                isPrivate ? F("Ви відписалися від сповіщень. Щоб підписатися знову, надішліть /start")
+                          : F("Групу відписано від сповіщень. Щоб підписати знову, надішліть /start"),
+                nullptr);
+}
+
+// /setthread sent by the bot admin inside a group: notifications for the group
+// go to the topic the command was sent in (the General topic clears the thread).
+static void setThreadHere(const TelegramUpdate& update)
+{
+  SubscriberRecord record;
+  int32_t slot = subscribers.find(update.chatId, &record);
+  const int32_t threadId = update.isTopicMessage ? update.messageThreadId : 0;
+  if (slot < 0)
+  {
+    sendWithRetry(update.chatId, threadId, "The group is not subscribed, send /start first", nullptr);
+    return;
+  }
+
+  record.threadId = threadId;
+  if (subscribers.update((uint16_t)slot, record) == StoreStatus::Ok)
+  {
+    sendWithRetry(update.chatId, threadId,
+                  threadId != 0 ? "Done, notifications go to this topic" : "Done, notifications go to the General topic",
+                  nullptr);
+  }
+  else
+  {
+    sendWithRetry(update.chatId, threadId, "Something wrong, please try again (later?)", nullptr);
+  }
+}
+
 void handleUpdate(const TelegramUpdate& update)
 {
+  if (update.type == TelegramUpdateType::MyChatMember)
+  {
+    handleMembershipChange(update);
+    return;
+  }
   if (update.type != TelegramUpdateType::Message && update.type != TelegramUpdateType::ChannelPost)
   {
     return;
@@ -152,15 +272,40 @@ void handleUpdate(const TelegramUpdate& update)
     Serial.println(text);
   #endif
 
-  rememberChat(chatId, chatTitle);
-
   if (isCommand(text, "/start"))
   {
+    subscribeChat(chatId, chatTitle);
     showStartMessage(chatId);
+    return;
   }
-  else if (isCommand(text, "/showstatus"))
+  if (isCommand(text, "/stop"))
+  {
+    stopSubscription(update);
+    return;
+  }
+
+  refreshChatName(chatId, chatTitle);
+
+  if (isCommand(text, "/showstatus"))
   {
     showStatus(chatId);
+  }
+  else if (chatId < 0)
+  {
+    // In a group only /setthread is an admin command, the others would show
+    // admin data to the whole group
+    if (isCommand(text, "/setthread") && isAdmin(update.fromId))
+    {
+      const String args = commandArgs(text);
+      if (args.length() == 0)
+      {
+        setThreadHere(update);
+      }
+      else
+      {
+        setThread(chatId, args);
+      }
+    }
   }
   else if (!isAdmin(chatId))
   {
@@ -215,43 +360,12 @@ bool sendMessage(int64_t chatId, const String& message, const char* parse_mode)
   return false;
 }
 
-void sendMessageToAllSubscribedUsers(const String& message)
-{
-  // Wait until Telegram is reachable, so a short network outage right after
-  // the power change does not make every send fail.
-  while (!telegram.getMe().ok())
-  {
-    delay(1000);
-  }
-
-  unsigned int sentInWindow = 0;
-  SubscriberRecord record;
-  // Slots do not move when a subscriber is removed, so removing one during the
-  // loop does not skip the next.
-  for (uint16_t slot = 0; subscribers.readNext(slot, record); slot++)
-  {
-    if (sentInWindow >= MESSAGES_LIMIT_PER_SECOND)
-    {
-      delay(BULK_MESSAGES_MTBS);
-      sentInWindow = 0;
-    }
-
-    TelegramResult result = sendWithRetry(record.chatId, record.threadId, message, nullptr);
-    sentInWindow++;
-
-    if (!result.ok() && result.isChatUnreachable() &&
-        subscribers.removeSlot(slot, record.chatId) == StoreStatus::Ok)
-    {
-      Serial.println("Chat is unreachable, removed from subscribers");
-    }
-  }
-}
-
 void showStartMessage(int64_t chatId)
 {
   String welcome = "Привіт, я бот який підкаже чи є світло в Добрій Оселі.\n";
   welcome += "Можете надіслати мені одну з команд.\n";
   welcome += "/showstatus : Покаже поточний статус чи є світло\n";
+  welcome += F("/stop : Відписатися від сповіщень\n");
   if (isAdmin(chatId))
   {
     welcome += "/showalldata [page] : Показати підписників (сторінками)\n";
@@ -259,6 +373,7 @@ void showStartMessage(int64_t chatId)
     welcome += "/addsubscriber {chat_id} {user_name} : Додати підписника\n";
     welcome += "/removesubscriber {chat_id} : Видалити окремого підписника\n";
     welcome += "/setthread {chat_id} {thread_id} : Встановити thread_id для групи (0 - прибрати)\n";
+    welcome += F("/setthread (у гілці групи) : Надсилати сповіщення групи в цю гілку\n");
   }
   // Plain text: the "_" in the parameter names would break Markdown parsing
   sendMessage(chatId, welcome);
@@ -266,20 +381,18 @@ void showStartMessage(int64_t chatId)
 
 void showStatus(int64_t chatId)
 {
-  EEPROM.get(EEPROM_ADDR, data);
   if (!isEepromValid(data)) {
     Serial.println("EEPROM error!");
     isEepromError = true;
     return;
-  } else {
-    isEepromError = false;
   }
 
   time_t now = time(nullptr);
   String durationText = getDuration(now, data.time);
 
-  boolean isPowerNow = digitalRead(EXTERNAL_POWER_PROBE_PIN) == HIGH;
-  if (isPowerNow) {
+  // The announced (debounced) state, not the raw pin: a flicker in progress
+  // must not contradict the last notification.
+  if (data.isPowerOn) {
     sendMessage(chatId, MSG_POWER_ON_STATUS + durationText);
   } else {
     sendMessage(chatId, MSG_POWER_OFF_STATUS + durationText);

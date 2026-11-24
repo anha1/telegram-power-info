@@ -60,9 +60,12 @@ struct TelegramUpdate {
   int64_t chatId = 0;
   TelegramChatType chatType = TelegramChatType::Unknown;
   String chatTitle;            // Group or channel title, empty for private chats
+  int64_t fromId = 0;          // Sender user id, 0 when there is no sender (channel posts)
+  int64_t senderChatId = 0;    // Set when the message was sent on behalf of a chat (anonymous group admin, linked channel)
   String fromName;             // Sender first name, empty when there is no sender
   String text;                 // Message text, empty for non-text messages
-  int32_t messageThreadId = 0; // Forum topic id, 0 when absent
+  int32_t messageThreadId = 0; // Thread id, 0 when absent; a forum topic only when isTopicMessage is set
+  bool isTopicMessage = false; // The message was sent to a forum topic
   String memberStatus;         // MyChatMember only: the bot's new status ("member", "kicked", "left", ...)
 
   void clear();
@@ -82,7 +85,14 @@ public:
   // Sends a text message. `parseMode` may be nullptr; `threadId` 0 means no topic.
   // The text is JSON-escaped while it is written to the socket, no copy of the
   // request body is kept in RAM.
-  TelegramResult sendMessage(int64_t chatId, const String& text, const char* parseMode = nullptr, int32_t threadId = 0);
+  TelegramResult sendMessage(int64_t chatId, const char* text, const char* parseMode = nullptr, int32_t threadId = 0);
+  TelegramResult sendMessage(int64_t chatId, const String& text, const char* parseMode = nullptr, int32_t threadId = 0) {
+    return sendMessage(chatId, text.c_str(), parseMode, threadId);
+  }
+
+  // Reads the status of `userId` in `chatId` ("creator", "administrator",
+  // "member", "restricted", "left", "kicked") into `status`.
+  TelegramResult getChatMemberStatus(int64_t chatId, int64_t userId, char* status, size_t statusSize);
 
   // Cheap request to check that the token is valid and Telegram is reachable.
   TelegramResult getMe();
@@ -104,6 +114,7 @@ private:
   static void writeUpdatesRequest(RequestWriter& out, const void* context);
   static void writeMessageRequest(RequestWriter& out, const void* context);
   static void writeCommandsRequest(RequestWriter& out, const void* context);
+  static void writeChatMemberRequest(RequestWriter& out, const void* context);
   static void writeEmptyRequest(RequestWriter& out, const void* context);
 
   TelegramResult post(const char* method, BodyWriterFn writeBody, const void* bodyContext,
