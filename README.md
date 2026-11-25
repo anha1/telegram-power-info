@@ -77,14 +77,21 @@ No secrets are compiled into the firmware. WiFi, the bot token, the admin chat i
 
 1. Flash the firmware and power the device. Without a saved configuration it opens the WiFi network `YeSvitlo-XXXX` (password `yesvitlo`).
 2. Connect to it with a phone or laptop. The setup page opens by itself; if it does not, open `http://192.168.4.1`.
-3. Pick your WiFi network (the **Scan** button lists nearby networks), enter its password, the bot token, your Telegram user id as the admin chat id, a panel password and the location, then press **Save and reboot**.
-4. The device joins your WiFi. The same page is now at `http://ye-svitlo.local` (or the IP address your router gave the device), protected with the user name `admin` and the panel password.
+3. Pick your WiFi network (the **Scan** button lists nearby networks), enter its password, the bot token, your Telegram user id as the admin chat id, a panel password and the location, then press **Save**. The device reboots.
+4. The device joins your WiFi. The web panel is now at `http://ye-svitlo.local` (or the IP address your router gave the device), protected with the user name `admin` and the panel password.
 
-Leave a password or token field empty to keep the saved value. A new bot token is checked with Telegram when the device is online.
+Leave a password or token field empty to keep the saved value. A new bot token is checked with Telegram when the device is online. A new location applies at once; any other change reboots the device.
+
+**Web panel** (`http://ye-svitlo.local`):
+
+- **Dashboard** - the power state and how long it has lasted, the running broadcast (progress, pauses) and the result of the last one since boot, WiFi, Telegram, storage and free heap.
+- **Subscribers** - the list, 25 per page, with search by name or chat id; add a chat by id (with a forum topic id for a group), change the name or topic, remove.
+- **Settings** - the settings above.
+- **Service** - export the subscriber list to a JSON file, import such a file (merged: new chats are added, existing ones get the name and topic from the file, nobody is removed), reboot.
 
 **FLASH button (GPIO0), held after the device has started:**
 
-- 5 to 15 seconds: opens the setup network `YeSvitlo-XXXX` next to the normal WiFi connection, without changing anything. Use it when the WiFi password changed or the panel password is lost. Clients of the setup network do not need the panel password. The setup network closes after 10 minutes without clients, or when the settings are saved.
+- 5 to 15 seconds: opens the setup network `YeSvitlo-XXXX` next to the normal WiFi connection, without changing anything. Use it when the WiFi password changed or the panel password is lost. Clients of the setup network do not need the panel password. The setup network closes after 10 minutes without clients, or when saved settings reboot the device.
 - 15 seconds or more: factory reset. Deletes the configuration and reboots into the setup network. The subscriber list is kept.
 
 The blue LED of the module lights up at 5 seconds and blinks fast at 15 seconds. Holding the button while the device powers on starts the firmware upload mode instead.
@@ -96,7 +103,7 @@ If the configured WiFi is not available, the device keeps trying to reconnect an
 - `/start` - Provides information about the bot and available commands
 - `/showstatus` - Shows the current power status
 
-#### Admin Commands (the admin chat id is set in the web setup page):
+#### Admin Commands (the admin chat id is set in the web panel):
 
 - `/showalldata [page]` - Shows the subscriber list, 30 per message (`chat_id [#thread_id] name` per line), with the total count and the number of groups. Without a page number shows the first page
 - `/clearallsubscribers` - Deletes all subscribers

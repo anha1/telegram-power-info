@@ -39,6 +39,9 @@
 // Web panel (see WebPanel.h)
 #define PANEL_USER "admin"                        // Basic Auth user, the password is set in the setup page
 #define RESTART_DELAY_MS 1500                     // Lets the HTTP response leave before a reboot
+#define PANEL_PAGE_SIZE 25                        // Subscribers per page of the web panel list
+#define PANEL_SEARCH_MAX 47                       // Max bytes of a subscriber search query
+#define PANEL_EXPORT_FILENAME "ye-svitlo-subscribers.json"
 
 // Wall clock: NTP time below this is treated as "not synced yet" (2024-01-01)
 #define MIN_VALID_TIME 1704067200UL
@@ -58,6 +61,7 @@
 #define SUBSCRIBERS_BAD_FILENAME "/subs.bad"     // A subscriber file with an unknown format is moved here
 #define SUBSCRIBERS_MAX 2000                     // Max subscribers (64 bytes of flash each)
 #define SUBSCRIBERS_PAGE_SIZE 30                 // Subscribers per /showalldata message, keeps it under 4096 chars
+#define SUBSCRIBERS_MERGE_MAX 20                 // Records per import batch (SubscriberStore::merge, web import)
 
 // Broadcast (see Broadcaster.h)
 #define BROADCAST_FILENAME "/broadcast.bin"      // State of the running broadcast, to resume it after a reboot

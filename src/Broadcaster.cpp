@@ -62,6 +62,7 @@ void Broadcaster::begin() {
 void Broadcaster::start(const String& text) {
   if (isActive()) {
     Serial.println(F("Broadcast: cancelled, a newer one replaces it"));
+    recordResult(true);
   }
 
   state = {};
@@ -262,8 +263,39 @@ void Broadcaster::finish() {
   Serial.print(F(", removed: "));
   Serial.println(state.removed);
 
+  recordResult(false);
   state.phase = Phase::Idle;
   LittleFS.remove(BROADCAST_FILENAME);
+}
+
+void Broadcaster::recordResult(bool cancelled) {
+  const time_t now = time(nullptr);
+  last.valid = true;
+  last.cancelled = cancelled;
+  last.endedAt = now >= (time_t)MIN_VALID_TIME ? now : 0;
+  last.sent = state.sent;
+  last.failed = state.failed;
+  last.removed = state.removed;
+}
+
+Broadcaster::Stats Broadcaster::stats() const {
+  Stats stats = {};
+  switch (state.phase) {
+    case Phase::Idle:    stats.phase = "idle"; break;
+    case Phase::Groups:  stats.phase = "groups"; break;
+    case Phase::Private: stats.phase = "private"; break;
+    case Phase::Retry:   stats.phase = "retry"; break;
+  }
+  stats.retryPass = state.retryPass;
+  stats.cursor = state.cursor;
+  stats.sent = state.sent;
+  stats.failed = state.failed;
+  stats.removed = state.removed;
+  if (pauseMs != 0) {
+    const unsigned long elapsed = millis() - pauseStart;
+    stats.pausedForMs = elapsed < pauseMs ? pauseMs - elapsed : 0;
+  }
+  return stats;
 }
 
 void Broadcaster::pause(unsigned long ms) {

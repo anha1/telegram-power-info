@@ -99,6 +99,45 @@ bool countVisitor(uint16_t, const SubscriberRecord&, void* context) {
   return true;
 }
 
+struct MergeContext {
+  SubscriberRecord* records;
+  uint8_t count;
+  const bool* skip;   // Duplicate or invalid records, not looked up
+  int32_t* existing;  // Slot of each record in the list, -1 when not found
+  bool* changed;      // The stored record differs from the merged one
+  int32_t* freeSlots; // The first free slots, at most `count`
+  uint8_t freeCount;
+};
+
+// Visits free slots too: finds the records of the batch that are already in
+// the list (and merges them into the stored version) and collects free slots.
+bool mergeVisitor(uint16_t slot, const SubscriberRecord& record, void* context) {
+  MergeContext& merge = *static_cast<MergeContext*>(context);
+  if (!record.isUsed()) {
+    if (merge.freeCount < merge.count) {
+      merge.freeSlots[merge.freeCount++] = slot;
+    }
+    return true;
+  }
+  for (uint8_t i = 0; i < merge.count; i++) {
+    SubscriberRecord& wanted = merge.records[i];
+    if (merge.skip[i] || merge.existing[i] >= 0 || wanted.chatId != record.chatId) {
+      continue;
+    }
+    SubscriberRecord stored = record; // Keeps the stored flags
+    stored.threadId = wanted.threadId;
+    if (wanted.name[0] != '\0') {
+      memcpy(stored.name, wanted.name, SUBSCRIBER_NAME_SIZE);
+    }
+    merge.existing[i] = slot;
+    merge.changed[i] = stored.threadId != record.threadId ||
+                       strncmp(stored.name, record.name, SUBSCRIBER_NAME_SIZE) != 0;
+    wanted = stored;
+    break; // Chat ids are unique in the batch
+  }
+  return true;
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -335,6 +374,107 @@ StoreStatus SubscriberStore::clear() {
   return StoreStatus::Ok;
 }
 
+StoreStatus SubscriberStore::merge(SubscriberRecord* records, uint8_t count, MergeResult* results) {
+  if (count > SUBSCRIBERS_MERGE_MAX) {
+    count = SUBSCRIBERS_MERGE_MAX; // Callers keep their batches within the limit
+  }
+
+  bool skip[SUBSCRIBERS_MERGE_MAX];
+  int32_t existing[SUBSCRIBERS_MERGE_MAX];
+  bool changed[SUBSCRIBERS_MERGE_MAX];
+  int32_t freeSlots[SUBSCRIBERS_MERGE_MAX];
+
+  for (uint8_t i = 0; i < count; i++) {
+    existing[i] = -1;
+    changed[i] = false;
+    skip[i] = true;
+    results[i] = MergeResult::Failed;
+    if (records[i].chatId == 0) {
+      results[i] = MergeResult::Invalid;
+      continue;
+    }
+    bool duplicate = false;
+    for (uint8_t j = 0; j < i && !duplicate; j++) {
+      duplicate = records[j].chatId == records[i].chatId;
+    }
+    if (duplicate) {
+      results[i] = MergeResult::Duplicate;
+      continue;
+    }
+    skip[i] = false;
+  }
+
+  MergeContext context = { records, count, skip, existing, changed, freeSlots, 0 };
+  if (!scan(mergeVisitor, &context, 0)) {
+    return StoreStatus::IoError;
+  }
+
+  File file;
+  bool opened = false;
+  bool ioError = false;
+  uint8_t nextFree = 0;
+  for (uint8_t i = 0; i < count; i++) {
+    if (skip[i]) {
+      continue;
+    }
+
+    const bool isNew = existing[i] < 0;
+    uint16_t target;
+    if (!isNew) {
+      if (!changed[i]) {
+        results[i] = MergeResult::Unchanged;
+        continue;
+      }
+      target = (uint16_t)existing[i];
+    } else {
+      if (nextFree < context.freeCount) {
+        target = (uint16_t)freeSlots[nextFree++];
+      } else if (slots < SUBSCRIBERS_MAX) {
+        target = slots; // Append
+      } else {
+        results[i] = MergeResult::Full;
+        continue;
+      }
+      SubscriberRecord& record = records[i];
+      record.flags = SUBSCRIBER_FLAG_USED;
+      memset(record.reserved, 0, sizeof(record.reserved));
+      if (record.name[0] == '\0') {
+        record.setName("Guest");
+      }
+    }
+
+    if (!opened) {
+      file = openForWrite();
+      opened = true;
+      ioError = !file;
+    }
+    if (ioError) {
+      continue; // Stays Failed
+    }
+    if (!file.seek(slotOffset(target)) ||
+        file.write((const uint8_t*)&records[i], sizeof(SubscriberRecord)) != sizeof(SubscriberRecord)) {
+      Serial.println(F("Failed to write a subscriber record (file system full?)"));
+      ioError = true;
+      continue;
+    }
+
+    results[i] = isNew ? MergeResult::Added : MergeResult::Updated;
+    if (isNew) {
+      if (target == slots) slots++;
+      used++;
+    }
+  }
+  if (file) {
+    file.close(); // Commits the whole batch
+  }
+
+  if (ioError) {
+    begin(); // Re-reads the counters from what was actually committed
+    return StoreStatus::IoError;
+  }
+  return StoreStatus::Ok;
+}
+
 bool SubscriberStore::readSlot(uint16_t slot, SubscriberRecord& record) {
   File file = LittleFS.open(SUBSCRIBERS_FILENAME, "r");
   if (!file) return false;
@@ -345,27 +485,36 @@ bool SubscriberStore::readSlot(uint16_t slot, SubscriberRecord& record) {
   return ok;
 }
 
+File SubscriberStore::openForWrite() {
+  if (LittleFS.exists(SUBSCRIBERS_FILENAME)) {
+    File file = LittleFS.open(SUBSCRIBERS_FILENAME, "r+");
+    if (!file) {
+      Serial.println(F("Failed to open the subscriber file for writing"));
+    }
+    return file;
+  }
+
+  File file = LittleFS.open(SUBSCRIBERS_FILENAME, "w");
+  if (!file) {
+    Serial.println(F("Failed to create the subscriber file"));
+    return file;
+  }
+  const SubscriberFileHeader header = {
+    SUBSCRIBERS_FILE_MAGIC, SUBSCRIBERS_FILE_VERSION, sizeof(SubscriberRecord), 0
+  };
+  if (file.write((const uint8_t*)&header, sizeof(header)) != sizeof(header)) {
+    file.close();
+    LittleFS.remove(SUBSCRIBERS_FILENAME);
+    Serial.println(F("Failed to create the subscriber file (file system full?)"));
+    return File();
+  }
+  return file;
+}
+
 // `slot` may be equal to slotCount() to append a record.
 bool SubscriberStore::writeSlot(uint16_t slot, const SubscriberRecord& record) {
-  File file;
-  if (LittleFS.exists(SUBSCRIBERS_FILENAME)) {
-    file = LittleFS.open(SUBSCRIBERS_FILENAME, "r+");
-  } else {
-    file = LittleFS.open(SUBSCRIBERS_FILENAME, "w");
-    if (file) {
-      const SubscriberFileHeader header = {
-        SUBSCRIBERS_FILE_MAGIC, SUBSCRIBERS_FILE_VERSION, sizeof(SubscriberRecord), 0
-      };
-      if (file.write((const uint8_t*)&header, sizeof(header)) != sizeof(header)) {
-        file.close();
-        LittleFS.remove(SUBSCRIBERS_FILENAME);
-        Serial.println(F("Failed to create the subscriber file (file system full?)"));
-        return false;
-      }
-    }
-  }
+  File file = openForWrite();
   if (!file) {
-    Serial.println(F("Failed to open the subscriber file for writing"));
     return false;
   }
 

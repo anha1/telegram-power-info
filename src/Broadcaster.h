@@ -29,6 +29,27 @@
 // checkpoint (the few chats after it may get the message twice).
 class Broadcaster {
 public:
+  // Progress of the running broadcast, or the result of the last one.
+  struct Stats {
+    const char* phase;   // "idle", "groups", "private", "retry"
+    uint8_t retryPass;   // 1..BROADCAST_RETRY_PASSES while phase is "retry"
+    uint16_t cursor;     // Next slot looked at in the current phase
+    uint16_t sent;
+    uint16_t failed;
+    uint16_t removed;
+    uint32_t pausedForMs; // Remaining pause (rate limit, network backoff), 0 = sending
+  };
+
+  // Result of the last broadcast that ended since boot. Kept in RAM only.
+  struct LastResult {
+    bool valid;          // A broadcast ended since boot
+    bool cancelled;      // Replaced by a newer broadcast before it was done
+    time_t endedAt;      // Wall clock, 0 when the clock was not set
+    uint16_t sent;
+    uint16_t failed;
+    uint16_t removed;
+  };
+
   // Resumes a broadcast saved before a reboot. Call after the file system and
   // the subscriber store are ready.
   void begin();
@@ -41,6 +62,9 @@ public:
   void loop();
 
   bool isActive() const { return state.phase != Phase::Idle; }
+
+  Stats stats() const;
+  const LastResult& lastResult() const { return last; }
 
 private:
   enum class Phase : uint8_t { Idle, Groups, Private, Retry };
@@ -65,6 +89,7 @@ private:
   void advance(uint16_t slot);
   void nextPhase();
   void finish();
+  void recordResult(bool cancelled);
   void pause(unsigned long ms);
   void save();
 
@@ -74,6 +99,7 @@ private:
   uint16_t retryCount() const;
 
   State state = {};
+  LastResult last = {};
   unsigned long pauseStart = 0;
   unsigned long pauseMs = 0;
   unsigned long backoffMs = BROADCAST_BACKOFF_MIN_MS;

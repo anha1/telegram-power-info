@@ -2,6 +2,7 @@
 #define SUBSCRIBERSTORE_H
 
 #include <Arduino.h>
+#include <FS.h>
 
 #include "Constants.h"
 
@@ -52,6 +53,17 @@ enum class StoreStatus : uint8_t {
   NotFound, // The chat or slot is not in the list
   Full,     // No free slot and the file already has SUBSCRIBERS_MAX slots
   IoError   // The file could not be read or written
+};
+
+// What merge() did with one record of the batch.
+enum class MergeResult : uint8_t {
+  Added,
+  Updated,   // Already in the list, its name or thread changed
+  Unchanged, // Already in the list with the same name and thread
+  Duplicate, // The same chat id appeared earlier in the batch, skipped
+  Invalid,   // Chat id 0, skipped
+  Full,      // No room left, not added
+  Failed     // Write error, not saved
 };
 
 class SubscriberStore {
@@ -105,11 +117,23 @@ public:
   // Removes all subscribers (deletes the file).
   StoreStatus clear();
 
+  // Imports a batch: chats that are not in the list are added (an empty name
+  // becomes "Guest"), chats that are get the thread and, when not empty, the
+  // name from the batch. Nobody is removed. Takes one scan of the file and one
+  // commit for the whole batch, so a large import does not rescan the file for
+  // every record. `records` (chatId, threadId, name) are overwritten with the
+  // records as stored; `results` receives one entry per record. Returns
+  // IoError when the file could not be read or written (see `results` for
+  // what was saved), otherwise Ok.
+  StoreStatus merge(SubscriberRecord* records, uint8_t count, MergeResult* results);
+
 private:
   // Visits every slot in [firstSlot, slots), free ones too.
   bool scan(Visitor visit, void* context, uint16_t firstSlot);
   bool readSlot(uint16_t slot, SubscriberRecord& record);
   bool writeSlot(uint16_t slot, const SubscriberRecord& record);
+  // Opens the file for writing, creating it with its header when missing.
+  File openForWrite();
 
   uint16_t slots = 0;
   uint16_t used = 0;
