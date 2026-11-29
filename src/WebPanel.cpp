@@ -130,8 +130,9 @@ bool listVisitor(uint16_t, const SubscriberRecord& record, void* context) {
     list.groups++;
   }
 
-  char id[24];
-  lltoa(record.chatId, id, sizeof(id), 10);
+  // lltoa writes the digits at the end of the buffer and returns their start.
+  char digits[24];
+  const char* id = lltoa(record.chatId, digits, sizeof(digits), 10);
   if (list.query[0] != '\0' && strstr(id, list.query) == nullptr) {
     char name[SUBSCRIBER_NAME_SIZE];
     foldCase(name, sizeof(name), record.name);
