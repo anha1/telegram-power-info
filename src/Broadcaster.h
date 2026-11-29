@@ -93,10 +93,20 @@ private:
   void pause(unsigned long ms);
   void save();
 
-  bool retryBit(uint16_t slot) const { return (state.retry[slot >> 3] >> (slot & 7)) & 1; }
-  void setRetryBit(uint16_t slot) { state.retry[slot >> 3] |= (uint8_t)(1 << (slot & 7)); }
-  void clearRetryBit(uint16_t slot) { state.retry[slot >> 3] &= (uint8_t)~(1 << (slot & 7)); }
+  // The store never has more than SUBSCRIBERS_MAX slots; the bounds checks
+  // only guard the array against a slot number that breaks that rule.
+  bool retryBit(uint16_t slot) const {
+    return slot < SUBSCRIBERS_MAX && ((state.retry[slot >> 3] >> (slot & 7)) & 1);
+  }
+  void setRetryBit(uint16_t slot) {
+    if (slot < SUBSCRIBERS_MAX) state.retry[slot >> 3] |= (uint8_t)(1 << (slot & 7));
+  }
+  void clearRetryBit(uint16_t slot) {
+    if (slot < SUBSCRIBERS_MAX) state.retry[slot >> 3] &= (uint8_t)~(1 << (slot & 7));
+  }
   uint16_t retryCount() const;
+  // Clears the retry bits of slots that no longer hold a subscriber.
+  void dropFreeRetrySlots();
 
   State state = {};
   LastResult last = {};

@@ -19,7 +19,9 @@
 //   station connection. It closes after SETUP_AP_IDLE_TIMEOUT_MS without
 //   clients. While a client is connected and the station is not, station
 //   reconnect attempts are paused: they make the radio hop channels and drop
-//   the phone that is filling in the setup page.
+//   the phone that is filling in the setup page. The pause lasts at most
+//   SETUP_AP_STATION_PAUSE_MS, so a client left connected can not keep the
+//   bot offline; it is not repeated until all clients have left.
 //
 // Also starts NTP and announces the hostname over mDNS (http://<hostname>.local).
 class WifiManager {
@@ -52,6 +54,8 @@ private:
   unsigned long apIdleSince = 0;
   unsigned long lastApCheck = 0;
   bool stationPaused = false;
+  unsigned long stationPausedAt = 0;
+  bool stationPauseUsed = false; // The pause timed out, no new one until all clients leave
   bool wasConnected = false;
   bool mdnsStarted = false;
   bool timeSynced = false;

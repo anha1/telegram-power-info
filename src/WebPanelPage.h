@@ -91,7 +91,7 @@ p{margin:8px 0 0}
 <div class="card"><h2>Telegram</h2>
 <label for="tok">Bot token</label>
 <input id="tok" name="bot_token" maxlength="63" autocomplete="off" spellcheck="false">
-<small id="tokh">From @BotFather, looks like 123456789:AAE...</small>
+<small id="tokh">From @BotFather, looks like 123456789:AAE... Empty: Telegram stays off.</small>
 <label for="adm">Admin chat id</label>
 <input id="adm" name="admin_chat_id" inputmode="numeric" maxlength="20">
 <small>Your Telegram user id, enables the admin commands. Empty: no admin.</small>
@@ -232,7 +232,7 @@ async function loadConfig(){
  f.ssid.value=cfg.ssid;f.admin_chat_id.value=cfg.admin_chat_id;f.location.value=cfg.location;f.hostname.value=cfg.hostname;
  f.wifi_password.value=f.bot_token.value=f.panel_password.value='';
  if(cfg.has_wifi_password)$('wph').textContent='Saved. Leave empty to keep it (an open network if you change the network name).';
- if(cfg.has_token){f.bot_token.placeholder='Saved, leave empty to keep';f.bot_token.required=false;$('tokh').textContent='Leave empty to keep the saved token.'}else f.bot_token.required=true;
+ if(cfg.has_token){f.bot_token.placeholder='Saved, leave empty to keep';f.bot_token.required=false;$('tokh').textContent='Leave empty to keep the saved token.'}
  if(cfg.has_panel_password){f.panel_password.placeholder='Saved, leave empty to keep';f.panel_password.required=false}else f.panel_password.required=true;
 }
 $('scan').onclick=async()=>{

@@ -209,7 +209,19 @@ bool SubscriberStore::begin() {
     Serial.println(F("Subscriber file ends with a partial record, ignored"));
   }
   const size_t records = dataSize / sizeof(SubscriberRecord);
-  slots = records > 0xFFFF ? 0xFFFF : (uint16_t)records;
+  if (records > SUBSCRIBERS_MAX) {
+    // The file was written by a firmware with a larger SUBSCRIBERS_MAX. Other
+    // modules size their per-slot data by SUBSCRIBERS_MAX, so the slots past it
+    // are ignored; new subscribers may overwrite them.
+    Serial.print(F("Subscriber file has "));
+    Serial.print(records);
+    Serial.print(F(" slots, only the first "));
+    Serial.print(SUBSCRIBERS_MAX);
+    Serial.println(F(" (SUBSCRIBERS_MAX) are used"));
+    slots = SUBSCRIBERS_MAX;
+  } else {
+    slots = (uint16_t)records;
+  }
 
   uint16_t counted = 0;
   if (!forEach(countVisitor, &counted)) {

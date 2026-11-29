@@ -70,6 +70,7 @@ void WifiManager::stopAp() {
   dns.stop();
   WiFi.softAPdisconnect(true);
   apActive = false;
+  stationPauseUsed = false;
   if (stationPaused) {
     resumeStation();
   }
@@ -78,6 +79,7 @@ void WifiManager::stopAp() {
 
 void WifiManager::pauseStation() {
   stationPaused = true;
+  stationPausedAt = millis();
   WiFi.setAutoReconnect(false);
   WiFi.disconnect();
   Serial.println(F("WiFi: setup client connected, station reconnects paused"));
@@ -99,10 +101,19 @@ void WifiManager::loop() {
       const uint8_t clients = WiFi.softAPgetStationNum();
 
       if (config.hasWifi()) {
-        if (clients > 0 && !stationPaused && !isConnected()) {
+        if (clients == 0) {
+          stationPauseUsed = false;
+          if (stationPaused) {
+            resumeStation();
+          }
+        } else if (stationPaused) {
+          if (millis() - stationPausedAt >= SETUP_AP_STATION_PAUSE_MS) {
+            Serial.println(F("WiFi: setup client still connected, station pause timed out"));
+            stationPauseUsed = true;
+            resumeStation();
+          }
+        } else if (!stationPauseUsed && !isConnected()) {
           pauseStation();
-        } else if (clients == 0 && stationPaused) {
-          resumeStation();
         }
       }
 

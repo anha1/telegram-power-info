@@ -72,6 +72,10 @@ const char UPDATE_FILTER[] PROGMEM =
   R"("my_chat_member":{"chat":{"id":true,"type":true,"title":true},"from":{"first_name":true},)"
   R"("new_chat_member":{"status":true}}}]})";
 
+const char GET_ME_FILTER[] PROGMEM =
+  R"({"ok":true,"error_code":true,"description":true,)"
+  R"("parameters":{"retry_after":true},"result":{"username":true}})";
+
 const char CHAT_MEMBER_FILTER[] PROGMEM =
   R"({"ok":true,"error_code":true,"description":true,)"
   R"("parameters":{"retry_after":true,"migrate_to_chat_id":true},"result":{"status":true}})";
@@ -683,9 +687,15 @@ TelegramResult TelegramClient::getChatMemberStatus(int64_t chatId, int64_t userI
   return result;
 }
 
-TelegramResult TelegramClient::getMe() {
+TelegramResult TelegramClient::getMe(char* username, size_t usernameSize) {
+  if (usernameSize > 0) username[0] = '\0';
   JsonDocument response;
-  return post("getMe", writeEmptyRequest, nullptr, response, FPSTR(STATUS_FILTER));
+  TelegramResult result = post("getMe", writeEmptyRequest, nullptr, response, FPSTR(GET_ME_FILTER));
+  if (result.ok() && usernameSize > 0) {
+    strncpy(username, response["result"]["username"] | "", usernameSize - 1);
+    username[usernameSize - 1] = '\0';
+  }
+  return result;
 }
 
 TelegramResult TelegramClient::checkToken(const char* candidateToken) {

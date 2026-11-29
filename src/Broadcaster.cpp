@@ -234,6 +234,9 @@ void Broadcaster::nextPhase() {
 
     case Phase::Private:
     case Phase::Retry:
+      // A chat removed meanwhile (/stop, web panel) is neither retried nor
+      // counted as failed, and a new chat in its slot is not mistaken for it.
+      dropFreeRetrySlots();
       if (retryCount() > 0 && state.retryPass < BROADCAST_RETRY_PASSES) {
         state.phase = Phase::Retry;
         state.retryPass++;
@@ -308,6 +311,35 @@ void Broadcaster::save() {
   if (!writeFileAtomic(BROADCAST_FILENAME, &state, sizeof(state))) {
     // Not fatal: the broadcast goes on, it just can not resume after a reboot
     Serial.println(F("Broadcast: failed to save the state"));
+  }
+}
+
+void Broadcaster::dropFreeRetrySlots() {
+  if (retryCount() == 0) {
+    return; // Nothing to clear, skip the file scan
+  }
+
+  // forEach visits used slots only, in order: the bits between two visited
+  // slots belong to free slots.
+  struct Context {
+    Broadcaster* self;
+    uint16_t next; // First slot not checked yet
+  } context = { this, 0 };
+
+  const bool read = subscribers.forEach([](uint16_t s, const SubscriberRecord&, void* ctx) {
+    Context& c = *static_cast<Context*>(ctx);
+    for (; c.next < s; c.next++) {
+      c.self->clearRetryBit(c.next);
+    }
+    c.next = s + 1;
+    return true;
+  }, &context);
+
+  if (!read) {
+    return; // Keep the bits: a read error must not drop chats from the retry
+  }
+  for (; context.next < SUBSCRIBERS_MAX; context.next++) {
+    clearRetryBit(context.next);
   }
 }
 

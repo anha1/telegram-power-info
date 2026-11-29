@@ -95,7 +95,8 @@ public:
   TelegramResult getChatMemberStatus(int64_t chatId, int64_t userId, char* status, size_t statusSize);
 
   // Cheap request to check that the token is valid and Telegram is reachable.
-  TelegramResult getMe();
+  // Copies the bot's username (without '@') into `username` when it is given.
+  TelegramResult getMe(char* username = nullptr, size_t usernameSize = 0);
 
   // Calls getMe with `candidateToken` instead of the current token, which is
   // restored afterwards. ApiError (401/404) means Telegram rejected the token.

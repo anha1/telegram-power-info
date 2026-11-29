@@ -77,7 +77,7 @@ const char* Config::validate() const {
   if (passwordLength != 0 && (passwordLength < 8 || passwordLength >= CONFIG_WIFI_PASSWORD_SIZE)) {
     return "WiFi password must be empty (open network) or 8..64 characters";
   }
-  if (!isValidBotToken(botToken)) {
+  if (botToken[0] != '\0' && !isValidBotToken(botToken)) { // Empty: Telegram is disabled
     return "Bot token is not valid, it looks like 123456789:AAE...";
   }
   if (adminChatId < 0) {

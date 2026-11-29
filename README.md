@@ -80,7 +80,7 @@ No secrets are compiled into the firmware. WiFi, the bot token, the admin chat i
 3. Pick your WiFi network (the **Scan** button lists nearby networks), enter its password, the bot token, your Telegram user id as the admin chat id, a panel password and the location, then press **Save**. The device reboots.
 4. The device joins your WiFi. The web panel is now at `http://ye-svitlo.local` (or the IP address your router gave the device), protected with the user name `admin` and the panel password.
 
-Leave a password or token field empty to keep the saved value. A new bot token is checked with Telegram when the device is online. A new location applies at once; any other change reboots the device.
+The bot token may be left empty on the first setup to get the device online first: Telegram stays off until a token is saved. Leave a password or token field empty to keep the saved value. A new bot token is checked with Telegram when the device is online. A new location applies at once; any other change reboots the device.
 
 **Web panel** (`http://ye-svitlo.local`):
 
@@ -91,7 +91,7 @@ Leave a password or token field empty to keep the saved value. A new bot token i
 
 **FLASH button (GPIO0), held after the device has started:**
 
-- 5 to 15 seconds: opens the setup network `YeSvitlo-XXXX` next to the normal WiFi connection, without changing anything. Use it when the WiFi password changed or the panel password is lost. Clients of the setup network do not need the panel password. The setup network closes after 10 minutes without clients, or when saved settings reboot the device.
+- 5 to 15 seconds: opens the setup network `YeSvitlo-XXXX` next to the normal WiFi connection, without changing anything. Use it when the WiFi password changed or the panel password is lost. Clients of the setup network do not need the panel password. The setup network closes after 10 minutes without clients, or when saved settings reboot the device. While a client is connected and the normal WiFi is down, reconnects to it wait for up to 5 minutes, so the client is not dropped while it fills in the settings.
 - 15 seconds or more: factory reset. Deletes the configuration and reboots into the setup network. The subscriber list is kept.
 
 The blue LED of the module lights up at 5 seconds and blinks fast at 15 seconds. Holding the button while the device powers on starts the firmware upload mode instead.
@@ -100,8 +100,11 @@ If the configured WiFi is not available, the device keeps trying to reconnect an
 
 ### Service Messages
 
-- `/start` - Provides information about the bot and available commands
+- `/start` - Subscribes the chat to the power notifications (a group is added under its title) and shows information about the bot and the available commands
+- `/stop` - Unsubscribes the chat
 - `/showstatus` - Shows the current power status
+
+Only `/start` subscribes a chat; other messages do not. In a group, a command written as `/command@BotName` is handled only when `BotName` is this bot.
 
 #### Admin Commands (the admin chat id is set in the web panel):
 
@@ -121,17 +124,17 @@ The bot talks to the Telegram Bot API through its own lightweight client (`Teleg
 
 ### Data Storage
 
-Subscribers are stored in `/subs.bin` on the LittleFS file system as fixed-size 64-byte records: chat id, group topic (thread) id and name (up to 47 bytes of UTF-8, longer names are cut). The list is never loaded into RAM as a whole; every operation reads the file through a 512-byte buffer, so the free memory does not depend on the number of subscribers. Up to 2000 subscribers fit (`SUBSCRIBERS_MAX` in `Constants.h`).
+Subscribers are stored in `/subs.bin` on the LittleFS file system as fixed-size 64-byte records: chat id, group topic (thread) id and name (up to 47 bytes of UTF-8, longer names are cut). The list is never loaded into RAM as a whole; every operation reads the file through a 512-byte buffer, so the free memory does not depend on the number of subscribers. Up to 2000 subscribers fit (`SUBSCRIBERS_MAX` in `Constants.h`). If `SUBSCRIBERS_MAX` is lowered below the number of records already in the file, the records past the limit are ignored and may be overwritten by new subscribers.
 
 Removing a subscriber frees their record, and the next new subscriber reuses it. Every change rewrites a single record, and LittleFS commits it only when the file is closed, so a power loss during a write keeps the previous version of the list.
 
-Anyone who sends a message to the bot is added as a subscriber (a group is added under its title). The admin chat_id is taken from `USER_ADMIN_ID` in `Constants.h`.
+A chat is added as a subscriber when it sends `/start` (a group is added under its title) and removed with `/stop`. The admin chat id is set in the web panel.
 
 #### Upgrading From an Older Firmware
 
 Older firmware versions stored data in `/telegram_data.json` (on SPIFFS in the oldest versions). The new firmware does not read that file, so after the upgrade the subscriber list is **empty**:
 
-- Users are added again automatically when they send any message to the bot (e.g. `/start`).
+- Users have to send `/start` to the bot again to subscribe; other messages do not subscribe them.
 - A group, together with its topic, has to be added by the admin: `/addsubscriber {group_chat_id} {name}`, then `/setthread {group_chat_id} {thread_id}`.
 
 ### ESP32

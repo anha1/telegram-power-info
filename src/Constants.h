@@ -27,6 +27,7 @@
 #define SETUP_AP_SSID_PREFIX "YeSvitlo-"          // Followed by 4 hex digits of the chip id
 #define SETUP_AP_PASSWORD "yesvitlo"              // WPA2, at least 8 characters
 #define SETUP_AP_IDLE_TIMEOUT_MS 600000UL         // An AP opened with the button closes after 10 min without clients
+#define SETUP_AP_STATION_PAUSE_MS 300000UL        // Max time station reconnects wait for a setup client (5 min)
 #define WIFI_SCAN_MAX_RESULTS 20                  // Networks listed in the setup page, strongest first
 
 // Setup button: the FLASH button on GPIO0 (pulled up, pressed = LOW). Only

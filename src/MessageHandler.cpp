@@ -14,13 +14,17 @@ static bool commandsRegistered = false;
 static bool hasPolled = false;
 static TelegramResult lastPollResult;
 
+// The bot's username without '@', read with getMe before the first poll.
+// Telegram usernames are at most 32 characters.
+static char botUsername[33] = "";
+
 static bool isAdmin(int64_t chatId)
 {
   return adminChatId != 0 && chatId == adminChatId;
 }
 
 // True when `text` is the bot command `command`, optionally followed by
-// "@BotName" and/or arguments.
+// "@ThisBotName" and/or arguments.
 static bool isCommand(const String& text, const char* command)
 {
   if (!text.startsWith(command))
@@ -28,7 +32,23 @@ static bool isCommand(const String& text, const char* command)
     return false;
   }
   const size_t length = strlen(command);
-  return text.length() == length || text[length] == ' ' || text[length] == '@';
+  if (text.length() == length || text[length] == ' ')
+  {
+    return true;
+  }
+  if (text[length] != '@')
+  {
+    return false;
+  }
+  // "/stop@SomeBot": only a command addressed to this bot counts. In a group
+  // the bot may see commands meant for the other bots there.
+  const char* mention = text.c_str() + length + 1;
+  const size_t nameLength = strlen(botUsername);
+  if (nameLength == 0 || strncasecmp(mention, botUsername, nameLength) != 0)
+  {
+    return false;
+  }
+  return mention[nameLength] == '\0' || mention[nameLength] == ' ';
 }
 
 // The text after the command and the first space, trimmed.
@@ -175,6 +195,21 @@ void updateNewMessages()
     Serial.print("Free Heap before get updates: ");
     Serial.println(ESP.getFreeHeap());
   #endif
+
+  // Commands addressed as /command@name are matched against the username, so
+  // updates wait until it is known.
+  if (botUsername[0] == '\0')
+  {
+    TelegramResult result = telegram.getMe(botUsername, sizeof(botUsername));
+    if (!result.ok() || botUsername[0] == '\0')
+    {
+      hasPolled = true;
+      lastPollResult = result;
+      return;
+    }
+    Serial.print("Bot username: @");
+    Serial.println(botUsername);
+  }
 
   // Bounded, so a long queue collected while the bot was offline does not
   // delay the power check; the rest is processed on the next polls.
